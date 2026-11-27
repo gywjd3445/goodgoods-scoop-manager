@@ -3023,13 +3023,38 @@ var STOCK_HEAD_KWS = [
   ['bin', ['보관칸', '보관함', '보관위치', '진열위치', '보관', '위치', '칸', 'bin', 'slot', 'location', 'loc']],
   ['cat', ['카테고리', '분류', '종류', '유형', 'category', 'cat', 'type']],
   ['color', ['컬러', '색상', '색', 'color', 'colour']],
-  ['cost', ['원가', '단가', '매입가', '매입단가', 'cost', 'unitprice', 'price']],
   ['qty', ['입고수량', '수량', '개수', '갯수', 'quantity', 'qty', 'count', 'ea']],
   ['name', ['상품명', '품명', '제품명', '상품', '이름', 'name', 'item', 'product', 'title']]
 ];
+/* 발주원가(cost) 열은 다른 열과 달리 '점수'로 고른다.
+   가격(한화)·가격 (한화)·원가(한화)·단가(한화)·한화가격·한화가·한화 가 가장 높고,
+   위안(¥)·달러·엔 표기는 원화 원가가 아니므로 후보에서 뺀다. */
+var COST_KRW_KWS = ['한화', '원화', 'krw'];                                   /* 원화 표기 = 최우선 */
+var COST_UNIT_KWS = ['원가', '단가', '매입가', '매입단가', '공급가', '가격', 'cost', 'price', 'unitprice'];  /* 단가를 뜻하는 말 */
+var COST_FX_KWS = ['위안', '위엔', '위안화', 'cny', 'rmb', 'yuan', '달러', 'usd', '엔화', 'jpy', '유로', 'eur'];
+var COST_TOTAL_KWS = ['합계', '총계', '총액', '금액', '소계', 'total', 'subtotal', 'amount', 'sum'];
+function hasAnyKey(key, kws){
+  for (var i = 0; i < kws.length; i++) if (key.indexOf(kws[i]) >= 0) return true;
+  return false;
+}
+function costHeadScore(v){
+  var key = headKey(v);
+  if (!key) return 0;
+  var krw = hasAnyKey(key, COST_KRW_KWS);
+  var unit = hasAnyKey(key, COST_UNIT_KWS);
+  var total = hasAnyKey(key, COST_TOTAL_KWS);
+  if (!krw && !unit) return 0;
+  if (hasAnyKey(key, COST_FX_KWS) && !krw) return 0;   /* 가격(위안)·단가(CNY) 등은 발주원가로 쓰지 않음 */
+  if (total && !unit) return 0;                        /* 합계(한화)처럼 합계만 있는 열은 단가가 아님 */
+  var score = krw ? 100 : 40;
+  if (krw && unit) score += 10;                        /* 가격(한화) > 한화 */
+  if (total) score -= 20;                              /* 가격(한화)가 있으면 합계(한화)보다 우선 */
+  return score;
+}
 function stockHeaderMap(row){
   var map = { name: null, cat: null, color: null, nonPierce: null, cost: null, qty: null, bin: null, min: null, head: {} };
-  (row || []).forEach(function(h, i){
+  var cols = row || [];
+  cols.forEach(function(h, i){
     var key = headKey(h);
     if (!key) return;
     for (var k = 0; k < STOCK_HEAD_KWS.length; k++) {
@@ -3042,6 +3067,13 @@ function stockHeaderMap(row){
       }
     }
   });
+  /* 발주원가 열: 점수가 가장 높은 열 하나(동점이면 앞쪽 열) */
+  var best = -1, bestScore = 0;
+  cols.forEach(function(h, i){
+    var s = costHeadScore(h);
+    if (s > bestScore) { bestScore = s; best = i; }
+  });
+  if (best >= 0) { map.cost = best; map.head.cost = xlsCell(cols[best]); }
   return map;
 }
 function normCat(v){
@@ -3287,7 +3319,7 @@ function renderBulkStock(){
   h += '<label class="ai-drop" data-xlsdrop="stock">' +
     '<div class="ai-drop-ic">' + icon('doc', 18) + '</div>' +
     '<div style="flex:1;min-width:0"><b>엑셀 파일을 끌어다 놓거나 눌러서 선택</b>' +
-    '<div class="tiny">.xlsx · .xls · .csv — 첫 번째 시트를 읽어요. 상품명 · 카테고리 · 색상 · 논피어싱 · 원가 · 수량 · 보관칸 · 최소재고 열을 자동으로 찾습니다.<br>파일은 이 브라우저 안에서만 읽고 어디로도 보내지 않아요.</div></div>' +
+    '<div class="tiny">.xlsx · .xls · .csv — 첫 번째 시트를 읽어요. 상품명 · 카테고리 · 색상 · 논피어싱 · 원가 · 수량 · 보관칸 · 최소재고 열을 자동으로 찾습니다. 발주원가는 <b>가격(한화)</b> · 원가(한화) · 단가 열을 우선해서 읽고, 위안(¥) · 달러 표기 열은 원가로 쓰지 않아요.<br>파일은 이 브라우저 안에서만 읽고 어디로도 보내지 않아요.</div></div>' +
     '<input type="file" accept=".xlsx,.xls,.xlsm,.csv,.tsv,text/csv" data-xlsfile="stock"></label>';
   if (BULK.source) {
     h += '<div class="tiny mt8">' + icon('doc', 11) + ' ' + esc(BULK.source) +
@@ -3526,6 +3558,7 @@ if (window.GG) {
   GG.engine.parseStockRows = parseStockRows;
   GG.engine.buildStockRows = buildStockRows;
   GG.engine.stockHeaderMap = stockHeaderMap;
+  GG.engine.costHeadScore = costHeadScore;
   GG.engine.stockSheetInfo = stockSheetInfo;
   GG.engine.parseOrderRows = parseOrderRows;
   GG.engine.xlsMatrix = xlsMatrix;
