@@ -3057,6 +3057,7 @@ function stockHeaderMap(row){
   cols.forEach(function(h, i){
     var key = headKey(h);
     if (!key) return;
+    if (costHeadScore(h) > 0) return;   /* 가격(한화)처럼 원가로 쓰는 열은 상품명·수량 등으로 중복 해석하지 않음 */
     for (var k = 0; k < STOCK_HEAD_KWS.length; k++) {
       var field = STOCK_HEAD_KWS[k][0], kws = STOCK_HEAD_KWS[k][1];
       for (var j = 0; j < kws.length; j++) {
